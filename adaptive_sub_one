@@ -1,0 +1,104 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Helper function to avoid log(0) errors
+def xlnx(x):
+    x = np.maximum(x, 1e-10)
+    return x * np.log(x)
+
+# Exact continuous query time for the oracle_sub phase
+def get_t(c, N, k, d):
+    k0 = xlnx(N - k) - xlnx(N - d)
+    return np.exp(1) * (xlnx(c - k) - xlnx(c - d) - k0)
+
+# Expected queries for oracle_one
+def expected_oracle_one(c_remaining, k_remaining):
+    return k_remaining * (c_remaining + 1) / (k_remaining + 1)
+
+# Classic Dorfman group testing expected queries
+def get_dorfman_tests(N, k):
+    p = k / N
+    if p == 0:
+        return 0, N
+    n_opt = max(1, round(1 / np.sqrt(p)))
+    expected_tests = (N / n_opt) + N * (1 - (1 - p) ** n_opt)
+    return expected_tests, n_opt
+
+# Parameters
+N = 1000
+k = 50
+d = 0
+e_1e = np.exp(1 / np.e)
+
+c_stop = (k * e_1e - d) / (e_1e - 1)
+
+if N <= c_stop:
+    print("Error: defect density is too high. Use oracle_one from the start.")
+else:
+    # Phase 1: Stats for the selected (N, k)
+    t_sub = get_t(c_stop, N, k, d)
+    t_one_after_sub = expected_oracle_one(c_stop, k)
+    t_total = t_sub + t_one_after_sub
+    pure_one_cost = expected_oracle_one(N, k)
+
+    print(f"--- Analysis for N={N}, k={k} ---")
+    print(f"Adaptive Method (SUB + ONE): {t_total:.2f} queries")
+    print(f"Pure Oracle ONE:             {pure_one_cost:.2f} queries")
+
+    # Data for Plot 1 (oracle_sub trajectory)
+    c_vals = np.linspace(N, c_stop, 200)
+    t_vals = get_t(c_vals, N, k, d)
+
+    # Data for Plot 2 (benchmark across varying k)
+    k_list = []
+    t_sub_only = []
+    t_adaptive_total = []
+    dorfman_list = []
+    oracle_one_list = []
+
+    for curr_k in range(1, int(N / 3)):
+        curr_c_stop = (curr_k * e_1e) / (e_1e - 1)
+
+        if curr_c_stop < N:
+            k_list.append(curr_k)
+
+            # 1. Adaptive (SUB + ONE)
+            curr_t_sub = get_t(curr_c_stop, N, curr_k, 0)
+            t_sub_only.append(curr_t_sub)
+            curr_t_one_after = expected_oracle_one(curr_c_stop, curr_k)
+            t_adaptive_total.append(curr_t_sub + curr_t_one_after)
+
+            # 2. Classic Dorfman
+            d_val, _ = get_dorfman_tests(N, curr_k)
+            dorfman_list.append(d_val)
+
+            # 3. Pure Oracle ONE
+            oracle_one_list.append(expected_oracle_one(N, curr_k))
+
+    # Plots
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
+
+    # Graph 1: Evolution of oracle_sub
+    ax1.plot(c_vals, t_vals, 'b-', linewidth=2, label='oracle_sub Path')
+    ax1.plot(c_stop, t_sub, 'ro', markersize=6, label='Stopping Threshold ($c_{\\text{stop}}$)')
+    ax1.invert_xaxis()
+    ax1.set_xlabel('Remaining Population ($c$)')
+    ax1.set_ylabel('Expected Queries ($t$)')
+    ax1.set_title(f'oracle_sub Trajectory (N={N}, k={k})')
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
+
+    # Graph 2: Performance comparison
+    ax2.plot(k_list, oracle_one_list, 'k--', alpha=0.5, label='Pure oracle_one (Baseline)')
+    ax2.plot(k_list, dorfman_list, color='orange', linestyle='-', linewidth=2, label='Dorfman (Classic)')
+    ax2.plot(k_list, t_adaptive_total, 'r-o', linewidth=2.5, markersize=3, label='Adaptive Method (SUB + ONE)')
+    ax2.plot(k_list, t_sub_only, 'g:', alpha=0.7, label='oracle_sub Portion')
+
+    ax2.set_xlabel('Initial Red Items ($k$)')
+    ax2.set_ylabel('Total Expected Queries')
+    ax2.set_title(f'Performance Benchmark (N={N})')
+    ax2.grid(True, alpha=0.3)
+    ax2.legend()
+
+    plt.tight_layout()
+    plt.show()
